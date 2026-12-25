@@ -1,0 +1,92 @@
+.report-panel {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 16px;
+  color: #e5e7eb;
+  background: #0f172a;
+  font-family: system-ui, -apple-system, "Hiragino Sans", sans-serif;
+}
+
+.report-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.mini-btn {
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid #475569;
+  background: #1e293b;
+  color: #f8fafc;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.mini-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.report-overflow-meta {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: #94a3b8;
+}
+
+.report-overflow-meta.has-archive {
+  color: #e2e8f0;
+}
+
+@keyframes overflowUrgentPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 2px rgba(249, 115, 22, 0.35);
+    transform: translateY(0);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(249, 115, 22, 0.6);
+    transform: translateY(-1px);
+  }
+}
+
+.mini-btn.needs-urgent-dl {
+  border-color: #f97316;
+  background: rgba(249, 115, 22, 0.24);
+  color: #fff7ed;
+  font-weight: 700;
+  animation: overflowUrgentPulse 1.8s ease-in-out infinite;
+}
+
+.mini-btn.needs-urgent-dl:hover,
+.mini-btn.needs-urgent-dl:focus-visible {
+  background: rgba(249, 115, 22, 0.36);
+  border-color: #fb923c;
+  outline: none;
+}
+
+.report-overflow-meta.needs-urgent-dl {
+  color: #fb923c;
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mini-btn.needs-urgent-dl {
+    animation: none;
+    box-shadow: 0 0 0 2px rgba(249, 115, 22, 0.45);
+  }
+}
+
+.toast {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  max-width: 90vw;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.95);
+  border: 1px solid #64748b;
+  color: #f8fafc;
+  font-size: 13px;
+  z-index: 9999;
+}
