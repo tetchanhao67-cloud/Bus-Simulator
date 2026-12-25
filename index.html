@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>西鉄バスシミュレーター - 乗務日報管理</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="report-panel">
+    <div class="report-toolbar">
+      <button id="btnExportJson" type="button" class="mini-btn">JSONバックアップ</button>
+      <button id="btnExportCsv" type="button" class="mini-btn">CSV出力</button>
+      <button id="btnRestoreJsonMerge" type="button" class="mini-btn">JSON復元(マージ)</button>
+      <button id="btnRestoreJsonReplace" type="button" class="mini-btn">JSON復元(入替)</button>
+      <input id="inputRestoreJson" type="file" accept="application/json,.json" hidden />
+
+      <button
+        id="btnRedownloadOverflow"
+        type="button"
+        class="mini-btn"
+        aria-live="polite"
+        disabled
+      >
+        退避DL (0)
+      </button>
+      <button id="btnRestoreOverflow" type="button" class="mini-btn" disabled>
+        退避復元
+      </button>
+    </div>
+
+    <p id="reportOverflowMeta" class="report-overflow-meta" aria-live="polite">
+      退避ログ: なし
+    </p>
+    <div id="dailyReportList" class="report-list"></div>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
