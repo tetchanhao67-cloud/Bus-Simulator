@@ -8,30 +8,45 @@
 </head>
 <body>
   <main class="report-panel">
-    <div class="report-toolbar">
-      <button id="btnExportJson" type="button" class="mini-btn">JSONバックアップ</button>
-      <button id="btnExportCsv" type="button" class="mini-btn">CSV出力</button>
-      <button id="btnRestoreJsonMerge" type="button" class="mini-btn">JSON復元(マージ)</button>
-      <button id="btnRestoreJsonReplace" type="button" class="mini-btn">JSON復元(入替)</button>
-      <input id="inputRestoreJson" type="file" accept="application/json,.json" hidden />
+    <details id="reportStorageDetails" class="report-details" open>
+      <summary class="report-summary">乗務日報ストレージ・復元メニュー</summary>
 
-      <button
-        id="btnRedownloadOverflow"
-        type="button"
-        class="mini-btn"
-        aria-live="polite"
-        disabled
-      >
-        退避DL (0)
-      </button>
-      <button id="btnRestoreOverflow" type="button" class="mini-btn" disabled>
-        退避復元
-      </button>
-    </div>
+      <div class="report-toolbar">
+        <button
+          id="btnExportJson"
+          type="button"
+          class="mini-btn"
+          aria-live="polite"
+        >
+          JSONバックアップ
+        </button>
+        <button id="btnExportCsv" type="button" class="mini-btn">CSV出力</button>
+        <button id="btnRestoreJsonMerge" type="button" class="mini-btn">JSON復元(マージ)</button>
+        <button id="btnRestoreJsonReplace" type="button" class="mini-btn">JSON復元(入替)</button>
+        <input id="inputRestoreJson" type="file" accept="application/json,.json" hidden />
 
-    <p id="reportOverflowMeta" class="report-overflow-meta" aria-live="polite">
-      退避ログ: なし
-    </p>
+        <button
+          id="btnRedownloadOverflow"
+          type="button"
+          class="mini-btn"
+          aria-live="polite"
+          disabled
+        >
+          退避DL (0)
+        </button>
+        <button id="btnRestoreOverflow" type="button" class="mini-btn" disabled>
+          退避復元
+        </button>
+      </div>
+
+      <p id="reportStorageMeta" class="report-storage-meta" aria-live="polite">
+        本体保存: 正常
+      </p>
+      <p id="reportOverflowMeta" class="report-overflow-meta" aria-live="polite">
+        退避ログ: なし
+      </p>
+    </details>
+
     <div id="dailyReportList" class="report-list"></div>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
   </main>
