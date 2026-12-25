@@ -336,11 +336,6 @@ function validateReportArchivePayload(parsed) {
   return { ok: true, kind, version, scopeDepot, reports: parsed.reports, warnings };
 }
 
-function extractReportsFromJson(parsed) {
-  const result = validateReportArchivePayload(parsed);
-  return result.ok ? result.reports : null;
-}
-
 function loadLastOverflowArchive() {
   if (
     lastOverflowArchive &&
@@ -642,6 +637,90 @@ function mergeDailyReports(existingReports, rawList) {
     truncatedCount: truncatedReports.length,
     truncatedReports
   };
+}
+
+function resolveKurumeRouteLabel(routeCode, direction = "outbound") {
+  const code = String(routeCode || "").trim();
+  if (code === "35-3" || (code === "35" && direction === "inbound")) {
+    return "35番→3番（西鉄久留米で切替）";
+  }
+  return code ? `${code}番` : "系統未指定";
+}
+
+function createDailyReportFromRun(runSummary = {}) {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+
+  const redLights = Math.max(0, Number(runSummary.redLights) || 0);
+  const delaySec = Math.max(0, Number(runSummary.delaySec) || 0);
+  const depot =
+    typeof runSummary.depot === "string" && runSummary.depot.trim()
+      ? runSummary.depot.trim()
+      : "久留米営業所";
+  const routeCode = runSummary.routeCode || "35";
+  const direction = runSummary.direction || "outbound";
+
+  const entry = {
+    id: runSummary.id || `run_${stamp}`,
+    depot,
+    routeCode,
+    routeLabel: resolveKurumeRouteLabel(routeCode, direction),
+    direction,
+    redLights,
+    delaySec,
+    status: redLights > 0 || delaySec >= 180 ? "review" : "clean",
+    finishedAt: formatReportHeaderTimestamp(now)
+  };
+
+  return normalizeReportEntry(entry, 0);
+}
+
+function finalizeDutyAndSaveReport(runSummary = {}) {
+  const newReport = createDailyReportFromRun(runSummary);
+  if (!newReport) {
+    showToast("乗務日報の作成に失敗しました。");
+    return null;
+  }
+
+  const existing = loadDailyReports();
+  const {
+    merged,
+    added,
+    updated,
+    truncatedCount,
+    truncatedReports
+  } = mergeDailyReports(existing, [newReport]);
+
+  const saveResult = saveDailyReportsToStorage(merged);
+  const storageNotice = saveResult.persisted
+    ? ""
+    : ` / 本体保存失敗（要JSONバックアップ: ${saveResult.reason}）`;
+
+  let overflowNotice = "";
+  if (truncatedCount > 0) {
+    const archived = archiveAndMaybeDownloadTruncatedReports(
+      truncatedReports,
+      "merge",
+      newReport.depot,
+      {
+        leadLine: `乗務終了時の保存で上限（${REPORT_STORAGE_LIMIT}件）を超えた ${truncatedCount}件 が退避されました。`,
+        fallbackLine: "（キャンセルしても「退避DL」から後から保存できます）"
+      }
+    );
+    overflowNotice = archived.notice || "";
+  }
+
+  renderDailyReports();
+  updateReportStorageButtonState();
+  updateOverflowButtonState();
+
+  showToast(
+    `乗務日報を保存しました（${newReport.routeLabel} / 赤信号 ${newReport.redLights}回 / 遅延 ${formatDelayLabel(newReport.delaySec)} / 新規${added}・更新${updated}${overflowNotice}${storageNotice}）`,
+    { urgent: !saveResult.persisted }
+  );
+
+  return newReport;
 }
 
 function resolveRestoredDepotFilter(archive, rawList) {
