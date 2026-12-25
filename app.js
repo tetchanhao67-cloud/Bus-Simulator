@@ -9,7 +9,10 @@ const SUPPORTED_REPORT_ARCHIVE_KINDS = new Set([
 let selectedReportDepot = "ALL";
 let lastOverflowArchive = null;
 let lastOverflowStorageError = "";
+let lastReportStorageError = "";
 let pendingJsonRestoreMode = "merge";
+let toastTimerId = null;
+let urgentToastUntil = 0;
 
 const btnExportJson = document.getElementById("btnExportJson");
 const btnExportCsv = document.getElementById("btnExportCsv");
@@ -18,13 +21,50 @@ const btnRestoreJsonReplace = document.getElementById("btnRestoreJsonReplace");
 const inputRestoreJson = document.getElementById("inputRestoreJson");
 const btnRedownloadOverflow = document.getElementById("btnRedownloadOverflow");
 const btnRestoreOverflow = document.getElementById("btnRestoreOverflow");
+const reportStorageMeta = document.getElementById("reportStorageMeta");
 const reportOverflowMeta = document.getElementById("reportOverflowMeta");
 
-function showToast(message) {
+function showToast(message, options = {}) {
   const toast = document.getElementById("toast");
   if (!toast) return;
+
+  const urgent = Boolean(options.urgent);
+  const now = Date.now();
+  if (!urgent && now < urgentToastUntil) {
+    return;
+  }
+
   toast.textContent = message;
   toast.classList.add("is-visible");
+  toast.classList.toggle("is-urgent", urgent);
+
+  if (urgent) {
+    urgentToastUntil = now + 7000;
+  }
+
+  if (toastTimerId) {
+    clearTimeout(toastTimerId);
+  }
+  const duration = urgent ? 7000 : 3500;
+  toastTimerId = setTimeout(() => {
+    toast.classList.remove("is-visible", "is-urgent");
+    toastTimerId = null;
+  }, duration);
+}
+
+function revealElementForUrgentAction(el) {
+  if (!el) return;
+  let parent = el.parentElement;
+  while (parent) {
+    if (parent.tagName === "DETAILS" && !parent.open) {
+      parent.open = true;
+    }
+    if (parent.hasAttribute("hidden")) {
+      parent.removeAttribute("hidden");
+    }
+    parent = parent.parentElement;
+  }
+  el.focus({ preventScroll: true });
 }
 
 function formatDownloadTimestamp(date = new Date()) {
@@ -94,6 +134,62 @@ function loadDailyReports() {
   } catch (e) {
     return [];
   }
+}
+
+function updateReportStorageButtonState() {
+  const needsUrgentBackup = Boolean(lastReportStorageError);
+
+  if (btnExportJson) {
+    btnExportJson.textContent = needsUrgentBackup
+      ? "JSONバックアップ!"
+      : "JSONバックアップ";
+    btnExportJson.title = needsUrgentBackup
+      ? `本体ログの自動保存失敗（${lastReportStorageError}）のため要バックアップ：JSONを保存`
+      : "現在の乗務日報をJSONバックアップとして保存";
+    btnExportJson.classList.toggle("needs-urgent-dl", needsUrgentBackup);
+    btnExportJson.setAttribute(
+      "aria-live",
+      needsUrgentBackup ? "assertive" : "polite"
+    );
+  }
+
+  if (reportStorageMeta) {
+    if (needsUrgentBackup) {
+      reportStorageMeta.textContent = `本体保存: 失敗（${lastReportStorageError} / 要JSONバックアップ）`;
+      reportStorageMeta.classList.add("needs-urgent-dl");
+    } else {
+      reportStorageMeta.textContent = "本体保存: 正常";
+      reportStorageMeta.classList.remove("needs-urgent-dl");
+    }
+  }
+}
+
+function saveDailyReportsToStorage(reports) {
+  const list = Array.isArray(reports) ? reports : [];
+  let persisted = false;
+  let errorMessage = "";
+
+  try {
+    localStorage.setItem(REPORT_STORAGE_KEY, JSON.stringify(list));
+    persisted = true;
+    lastReportStorageError = "";
+  } catch (e) {
+    persisted = false;
+    errorMessage = e && e.name ? e.name : "StorageError";
+    lastReportStorageError = errorMessage;
+  }
+
+  updateReportStorageButtonState();
+
+  if (!persisted) {
+    revealElementForUrgentAction(btnExportJson);
+    showToast(
+      `乗務日報の自動保存に失敗しました（${errorMessage}）。再読込で消える前に「JSONバックアップ!」からJSON保存してください。`,
+      { urgent: true }
+    );
+  }
+
+  return { ok: persisted, persisted, reason: errorMessage };
 }
 
 function sanitizeReportScopeSegment(scopeDepot) {
@@ -337,11 +433,10 @@ function saveLastOverflowArchive(payload) {
   updateOverflowButtonState();
 
   if (!persisted) {
-    if (btnRedownloadOverflow) {
-      btnRedownloadOverflow.focus({ preventScroll: true });
-    }
+    revealElementForUrgentAction(btnRedownloadOverflow);
     showToast(
-      `退避ログの自動保存に失敗しました（${errorMessage}）。再読込で消える前に「退避DL (${normalizedReports.length})!」からJSON保存してください。`
+      `退避ログの自動保存に失敗しました（${errorMessage}）。再読込で消える前に「退避DL (${normalizedReports.length})!」からJSON保存してください。`,
+      { urgent: true }
     );
   }
 
@@ -471,6 +566,10 @@ function archiveAndMaybeDownloadTruncatedReports(
   }
 
   const downloadedFile = triggerOverflowArchiveDownload(payload);
+  if (downloadedFile) {
+    lastOverflowStorageError = "";
+    updateOverflowButtonState();
+  }
   const result = { payload, downloadedFile, skippedDownload: false };
   return {
     ...result,
@@ -648,9 +747,10 @@ function restoreDailyReportsFromFile(file, mode = "merge") {
         truncatedReports
       } = replaceDailyReports(rawList);
 
-      try {
-        localStorage.setItem(REPORT_STORAGE_KEY, JSON.stringify(replaced));
-      } catch (e) {}
+      const saveResult = saveDailyReportsToStorage(replaced);
+      const storageNotice = saveResult.persisted
+        ? ""
+        : ` / 本体保存失敗（要JSONバックアップ: ${saveResult.reason}）`;
 
       const { notice: archiveNotice } = archiveAndMaybeDownloadTruncatedReports(
         truncatedReports,
@@ -662,9 +762,10 @@ function restoreDailyReportsFromFile(file, mode = "merge") {
       renderDailyReports();
       updateOverflowButtonState();
       showToast(
-        `JSON全件置き換え完了（${replaced.length}件 / 重複除外 ${duplicateSkipped}件 / 不正除外 ${invalidSkipped}件 / 上限除外 ${truncatedCount}件 / ${restoredTotalsLabel}${archiveNotice}）${
+        `JSON全件置き換え完了（${replaced.length}件 / 重複除外 ${duplicateSkipped}件 / 不正除外 ${invalidSkipped}件 / 上限除外 ${truncatedCount}件 / ${restoredTotalsLabel}${archiveNotice}${storageNotice}）${
           targetDepot ? ` → ${targetDepot}を表示` : ""
-        }`
+        }`,
+        { urgent: !saveResult.persisted }
       );
       return;
     }
@@ -679,9 +780,10 @@ function restoreDailyReportsFromFile(file, mode = "merge") {
       truncatedReports
     } = mergeDailyReports(existingReports, rawList);
 
-    try {
-      localStorage.setItem(REPORT_STORAGE_KEY, JSON.stringify(merged));
-    } catch (e) {}
+    const saveResult = saveDailyReportsToStorage(merged);
+    const storageNotice = saveResult.persisted
+      ? ""
+      : ` / 本体保存失敗（要JSONバックアップ: ${saveResult.reason}）`;
 
     const { notice: archiveNotice } = archiveAndMaybeDownloadTruncatedReports(
       truncatedReports,
@@ -693,9 +795,10 @@ function restoreDailyReportsFromFile(file, mode = "merge") {
     renderDailyReports();
     updateOverflowButtonState();
     showToast(
-      `JSONマージ完了（新規 ${added}件 / 更新 ${updated}件 / 重複除外 ${duplicateSkipped}件 / 不正除外 ${invalidSkipped}件 / 上限除外 ${truncatedCount}件 / 合計 ${merged.length}件 / ${restoredTotalsLabel}${archiveNotice}）${
+      `JSONマージ完了（新規 ${added}件 / 更新 ${updated}件 / 重複除外 ${duplicateSkipped}件 / 不正除外 ${invalidSkipped}件 / 上限除外 ${truncatedCount}件 / 合計 ${merged.length}件 / ${restoredTotalsLabel}${archiveNotice}${storageNotice}）${
         targetDepot ? ` → ${targetDepot}を表示` : ""
-      }`
+      }`,
+      { urgent: !saveResult.persisted }
     );
   };
   reader.readAsText(file, "utf-8");
@@ -765,9 +868,10 @@ function restoreOverflowArchiveToReports() {
     truncatedReports
   } = mergeDailyReports(existing, normalizedList);
 
-  try {
-    localStorage.setItem(REPORT_STORAGE_KEY, JSON.stringify(merged));
-  } catch (e) {}
+  const saveResult = saveDailyReportsToStorage(merged);
+  const storageNotice = saveResult.persisted
+    ? ""
+    : ` / 本体保存失敗（要JSONバックアップ: ${saveResult.reason}）`;
 
   const targetDepot = resolveRestoredDepotFilter(archive, normalizedList);
   const restoredTotalsLabel = buildRestoredTotalsLabel(normalizedList);
@@ -795,15 +899,22 @@ function restoreOverflowArchiveToReports() {
   updateOverflowButtonState();
 
   showToast(
-    `退避マージ完了（新規 ${added}件 / 更新 ${updated}件 / 重複除外 ${duplicateSkipped}件 / 不正除外 ${invalidSkipped}件 / 合計 ${merged.length}件 / ${restoredTotalsLabel}${overflowNote}）${
+    `退避マージ完了（新規 ${added}件 / 更新 ${updated}件 / 重複除外 ${duplicateSkipped}件 / 不正除外 ${invalidSkipped}件 / 合計 ${merged.length}件 / ${restoredTotalsLabel}${overflowNote}${storageNotice}）${
       targetDepot ? ` → ${targetDepot}を表示` : ""
-    }`
+    }`,
+    { urgent: !saveResult.persisted }
   );
 }
 
 btnExportJson?.addEventListener("click", () => {
   const filename = exportDailyReportsJsonBackup(loadDailyReports(), selectedReportDepot);
-  showToast(filename ? `${filename} を書き出しました。` : "JSONバックアップに失敗しました。");
+  if (filename) {
+    lastReportStorageError = "";
+    updateReportStorageButtonState();
+    showToast(`${filename} を書き出しました。`);
+  } else {
+    showToast("JSONバックアップに失敗しました。");
+  }
 });
 
 btnExportCsv?.addEventListener("click", () => {
@@ -854,4 +965,5 @@ btnRestoreOverflow?.addEventListener("click", () => {
 });
 
 renderDailyReports();
+updateReportStorageButtonState();
 updateOverflowButtonState();
