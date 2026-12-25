@@ -22,10 +22,10 @@
 }
 
 .report-toolbar {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: 8px;
-  align-items: center;
+  align-items: stretch;
 }
 
 .mini-btn {
@@ -36,6 +36,8 @@
   color: #f8fafc;
   font-size: 13px;
   cursor: pointer;
+  width: 100%;
+  text-align: center;
 }
 
 .mini-btn:disabled {
