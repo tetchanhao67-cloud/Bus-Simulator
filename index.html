@@ -4,6 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>西鉄バス 乗務シミュレーター</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    crossorigin=""
+  />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -21,11 +26,12 @@
       <h2>1. 出勤点呼</h2>
       <div class="form-grid">
         <label>
-          シフト選択
-          <select id="shiftSelect">
-            <option value="SHIFT_A">A仕業（07:10〜 久留米35→3番・のぞえの丘〜JR久留米）</option>
-            <option value="SHIFT_B">B仕業（08:30〜 久留米35番・JR久留米〜のぞえの丘）</option>
-          </select>
+          エリア
+          <select id="areaSelect"></select>
+        </label>
+        <label>
+          シフト・路線選択
+          <select id="shiftSelect"></select>
         </label>
         <label>
           車両番号
@@ -69,6 +75,10 @@
           <strong id="hudSignal">青信号・違反0</strong>
         </div>
       </div>
+
+      <!-- リアル地図ルート表示 -->
+      <div id="routeMap" class="route-map" aria-label="西鉄バス路線マップ"></div>
+      <p class="map-meta" id="mapRouteStatus">経路読込: 待機中</p>
 
       <div class="stop-banner">
         <div>
@@ -151,7 +161,7 @@
       <div id="dailyReportList">保存中: 0件（上限 100件）</div>
     </section>
 
-    <!-- ⑥ ストレージ・復元メニュー（普段は折りたたむ） -->
+    <!-- ⑥ ストレージ・復元メニュー -->
     <details class="panel storage-details">
       <summary>▼ 乗務日報ストレージ・復元メニュー</summary>
       <div class="report-toolbar">
@@ -169,6 +179,10 @@
   </main>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    crossorigin=""
+  ></script>
   <script src="app.js"></script>
 </body>
 </html>
