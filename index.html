@@ -20,18 +20,13 @@
       </div>
       <div class="phase-pill" id="dutyPhaseBadge">勤務前</div>
     </header>
-
-    <!-- ① 出勤点呼 -->
+    <!-- ① 出勤点呼（営業所を最初に決定） -->
     <section class="panel" id="panelPreRollCall">
       <h2>1. 出勤点呼</h2>
       <div class="form-grid">
         <label>
-          エリア
-          <select id="areaSelect"></select>
-        </label>
-        <label>
-          シフト・路線選択
-          <select id="shiftSelect"></select>
+          出勤営業所
+          <select id="depotSelect"></select>
         </label>
         <label>
           車両番号
@@ -52,14 +47,27 @@
           </select>
         </label>
       </div>
-      <button type="button" class="primary-btn" id="btnStartDuty">点呼完了・乗務開始</button>
+      <button type="button" class="primary-btn" id="btnStartDuty">点呼完了・出勤（行先番号指定へ）</button>
     </section>
 
-    <!-- ② 乗務中（運転デッキ） -->
+    <!-- ② 乗務中（行先番号指定・折り返し休憩対応） -->
     <section class="panel is-hidden" id="panelDriving">
+      <div class="dispatch-bar">
+        <label>
+          行先番号（系統・折り返し指定）
+          <select id="routeNumberSelect"></select>
+        </label>
+        <button type="button" class="ctrl-btn" id="btnDispatchRoute">この番号で出庫 / 折り返し</button>
+        <button type="button" class="ctrl-btn" id="btnRestTurnaround">終点休憩（+10分）</button>
+      </div>
+
       <div class="hud-grid">
         <div class="hud-card">
-          <span class="hud-label">系統・行先</span>
+          <span class="hud-label">営業所 / 便数</span>
+          <strong id="hudDepotLeg">久留米営業所・1便目</strong>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">行先番号・行先</span>
           <strong id="hudRoute">35番 のぞえの丘病院</strong>
         </div>
         <div class="hud-card">
@@ -67,14 +75,54 @@
           <strong id="hudClock">07:10 / 07:10</strong>
         </div>
         <div class="hud-card">
-          <span class="hud-label">速度 / 制限</span>
-          <strong id="hudSpeed">0 km/h / 40</strong>
-        </div>
-        <div class="hud-card">
-          <span class="hud-label">信号・ルール</span>
-          <strong id="hudSignal">青信号・違反0</strong>
+          <span class="hud-label">速度 / 信号・違反</span>
+          <strong id="hudSignal">0km/h・青・違反0</strong>
         </div>
       </div>
+
+      <div id="routeMap" class="route-map" aria-label="西鉄バス路線マップ"></div>
+      <p class="map-meta" id="mapRouteStatus">経路読込: 待機中</p>
+
+      <div class="stop-banner">
+        <div>
+          <span class="mini-tag" id="hudStopProgress">停留所 1 / 4</span>
+          <h2 id="hudNextStop">JR久留米駅</h2>
+          <p id="hudStopHint">中ドア乗車・前ドア降車。終点着後は休憩→折り返し番号を指定できます。</p>
+        </div>
+        <div class="door-status">
+          <span id="doorMidBadge" class="door-pill">中ドア: 閉</span>
+          <span id="doorFrontBadge" class="door-pill">前ドア: 閉</span>
+        </div>
+      </div>
+
+      <div class="control-sections">
+        <div class="ctrl-group">
+          <h3>走行・信号</h3>
+          <div class="btn-row">
+            <button type="button" class="ctrl-btn" id="btnAccel">アクセル (+10)</button>
+            <button type="button" class="ctrl-btn" id="btnBrake">ブレーキ (-15)</button>
+            <button type="button" class="ctrl-btn" id="btnStopAtBusStop">バス停到着・乗降</button>
+            <button type="button" class="ctrl-btn" id="btnToggleSignal">信号切替(テスト)</button>
+          </div>
+        </div>
+        <div class="ctrl-group">
+          <h3>ドア開閉（前後別）</h3>
+          <div class="btn-row">
+            <button type="button" class="ctrl-btn" id="btnToggleMidDoor">中ドア 開/閉（乗車）</button>
+            <button type="button" class="ctrl-btn" id="btnToggleFrontDoor">前ドア 開/閉（降車）</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="rule-log-box">
+        <strong>運行・折り返しログ</strong>
+        <ul id="ruleEventList"></ul>
+      </div>
+
+      <div class="footer-actions">
+        <button type="button" class="warn-btn" id="btnGoPostRollCall">仕業終了・退勤点呼へ</button>
+      </div>
+    </section>
 
       <!-- リアル地図ルート表示 -->
       <div id="routeMap" class="route-map" aria-label="西鉄バス路線マップ"></div>
