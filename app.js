@@ -1,32 +1,53 @@
 const REPORT_STORAGE_LIMIT = 100;
 const REPORT_STORAGE_KEY = "nishitetsu_daily_reports_v1";
 const REPORT_OVERFLOW_STORAGE_KEY = "nishitetsu_daily_reports_overflow_v1";
+const ROUTE_GEOMETRY_CACHE_PREFIX = "nishitetsu_route_geom_v1_";
 const SUPPORTED_REPORT_ARCHIVE_KINDS = new Set(["backup", "overflow_archive"]);
 
-const SHIFTS = {
-  SHIFT_A: {
-    id: "SHIFT_A",
-    depot: "久留米営業所",
-    startMin: 7 * 60 + 10,
-    stops: [
-      { name: "JR久留米駅", routeCode: "35", scheduledMin: 7 * 60 + 10, speedLimit: 40 },
-      { name: "市役所前", routeCode: "35", scheduledMin: 7 * 60 + 16, speedLimit: 40 },
-      { name: "西鉄久留米（35→3番切替）", routeCode: "35-3", scheduledMin: 7 * 60 + 23, speedLimit: 40 },
-      { name: "諏訪野町五丁目", routeCode: "3", scheduledMin: 7 * 60 + 30, speedLimit: 50 },
-      { name: "のぞえの丘病院", routeCode: "3", scheduledMin: 7 * 60 + 42, speedLimit: 40 }
-    ]
+/*
+ * 全エリア拡張用マスタ
+ * ここに渡してもらった各PDF（福岡・北九州・鳥栖・佐賀・大牟田・古賀・筑紫野など）の
+ * 西鉄バス一般路線を同じ形式で追加していけば、そのまま地図＋運転デッキで動く。
+ */
+const AREAS = {
+  kurume: {
+    name: "久留米エリア（久留米・八女・大川・小郡・善導寺）",
+    shifts: {
+      KURUME_35_3_A: {
+        id: "KURUME_35_3_A",
+        label: "A仕業（07:10〜 35→3番 JR久留米〜のぞえの丘）",
+        depot: "久留米営業所",
+        routeLabel: "35番→3番（西鉄久留米切替）",
+        startMin: 7 * 60 + 10,
+        stops: [
+          { name: "JR久留米駅", routeCode: "35", scheduledMin: 7 * 60 + 10, speedLimit: 40, lat: 33.3207, lng: 130.5036 },
+          { name: "市役所前", routeCode: "35", scheduledMin: 7 * 60 + 16, speedLimit: 40, lat: 33.3198, lng: 130.5082 },
+          { name: "西鉄久留米（35→3番切替）", routeCode: "35-3", scheduledMin: 7 * 60 + 23, speedLimit: 40, lat: 33.3189, lng: 130.5177 },
+          { name: "諏訪野町五丁目", routeCode: "3", scheduledMin: 7 * 60 + 30, speedLimit: 50, lat: 33.3075, lng: 130.5162 },
+          { name: "のぞえの丘病院", routeCode: "3", scheduledMin: 7 * 60 + 42, speedLimit: 40, lat: 33.2682, lng: 130.5315 }
+        ]
+      },
+      KURUME_35_B: {
+        id: "KURUME_35_B",
+        label: "B仕業（08:30〜 35番 JR久留米〜西鉄久留米）",
+        depot: "久留米営業所",
+        routeLabel: "35番（JR久留米〜西鉄久留米）",
+        startMin: 8 * 60 + 30,
+        stops: [
+          { name: "JR久留米駅", routeCode: "35", scheduledMin: 8 * 60 + 30, speedLimit: 40, lat: 33.3207, lng: 130.5036 },
+          { name: "六ツ門・シティプラザ前", routeCode: "35", scheduledMin: 8 * 60 + 37, speedLimit: 40, lat: 33.3176, lng: 130.5105 },
+          { name: "西鉄久留米", routeCode: "35", scheduledMin: 8 * 60 + 44, speedLimit: 40, lat: 33.3189, lng: 130.5177 }
+        ]
+      }
+    }
   },
-  SHIFT_B: {
-    id: "SHIFT_B",
-    depot: "久留米営業所",
-    startMin: 8 * 60 + 30,
-    stops: [
-      { name: "JR久留米駅", routeCode: "35", scheduledMin: 8 * 60 + 30, speedLimit: 40 },
-      { name: "六ツ門・シティプラザ前", routeCode: "35", scheduledMin: 8 * 60 + 37, speedLimit: 40 },
-      { name: "西鉄久留米", routeCode: "35", scheduledMin: 8 * 60 + 44, speedLimit: 40 },
-      { name: "のぞえの丘病院", routeCode: "35", scheduledMin: 8 * 60 + 58, speedLimit: 40 }
-    ]
-  }
+  fukuoka: { name: "福岡都市圏（順次追加）", shifts: {} },
+  kitakyushu: { name: "北九州都市圏（順次追加）", shifts: {} },
+  tosu: { name: "鳥栖エリア（順次追加）", shifts: {} },
+  saga: { name: "佐賀エリア（順次追加）", shifts: {} },
+  omuta: { name: "大牟田エリア（順次追加）", shifts: {} },
+  koga: { name: "古賀エリア（順次追加）", shifts: {} },
+  chikushino: { name: "筑紫野エリア（順次追加）", shifts: {} }
 };
 
 let selectedReportDepot = "ALL";
@@ -37,9 +58,15 @@ let pendingJsonRestoreMode = "merge";
 let toastTimerId = null;
 let urgentToastUntil = 0;
 
+let mapInstance = null;
+let routePolyline = null;
+let busMarker = null;
+let stopMarkers = [];
+
 let dutyState = {
-  phase: "pre_roll_call", // pre_roll_call | driving | post_roll_call | off_duty
-  shiftId: "SHIFT_A",
+  phase: "pre_roll_call",
+  areaId: "kurume",
+  shiftId: "KURUME_35_3_A",
   busNumber: "9412",
   preAlc: "0.00",
   health: "ok",
@@ -48,7 +75,7 @@ let dutyState = {
   speed: 0,
   midDoorOpen: false,
   frontDoorOpen: false,
-  signal: "green", // green | red
+  signal: "green",
   redLights: 0,
   speedViolations: 0,
   doorStartViolations: 0,
@@ -57,6 +84,8 @@ let dutyState = {
   events: []
 };
 
+const areaSelect = document.getElementById("areaSelect");
+const shiftSelect = document.getElementById("shiftSelect");
 const btnExportJson = document.getElementById("btnExportJson");
 const btnExportCsv = document.getElementById("btnExportCsv");
 const btnRestoreJsonMerge = document.getElementById("btnRestoreJsonMerge");
@@ -66,6 +95,43 @@ const btnRedownloadOverflow = document.getElementById("btnRedownloadOverflow");
 const btnRestoreOverflow = document.getElementById("btnRestoreOverflow");
 const reportStorageMeta = document.getElementById("reportStorageMeta");
 const reportOverflowMeta = document.getElementById("reportOverflowMeta");
+const mapRouteStatus = document.getElementById("mapRouteStatus");
+
+function getCurrentShift() {
+  const area = AREAS[dutyState.areaId] || AREAS.kurume;
+  return area.shifts[dutyState.shiftId] || AREAS.kurume.shifts.KURUME_35_3_A;
+}
+
+function populateAreaAndShiftSelects() {
+  if (!areaSelect || !shiftSelect) return;
+  areaSelect.innerHTML = Object.entries(AREAS)
+    .map(([id, area]) => `<option value="${id}">${area.name}</option>`)
+    .join("");
+  areaSelect.value = dutyState.areaId;
+  refreshShiftOptions();
+}
+
+function refreshShiftOptions() {
+  const area = AREAS[areaSelect.value] || AREAS.kurume;
+  const entries = Object.values(area.shifts);
+  if (entries.length === 0) {
+    shiftSelect.innerHTML = `<option value="">（このエリアの路線は順次追加予定）</option>`;
+    return;
+  }
+  shiftSelect.innerHTML = entries
+    .map((s) => `<option value="${s.id}">${s.label}</option>`)
+    .join("");
+  if (area.shifts[dutyState.shiftId]) {
+    shiftSelect.value = dutyState.shiftId;
+  } else {
+    dutyState.shiftId = entries[0].id;
+  }
+}
+
+areaSelect?.addEventListener("change", () => {
+  dutyState.areaId = areaSelect.value;
+  refreshShiftOptions();
+});
 
 function showToast(message, options = {}) {
   const toast = document.getElementById("toast");
@@ -73,12 +139,10 @@ function showToast(message, options = {}) {
   const urgent = Boolean(options.urgent);
   const now = Date.now();
   if (!urgent && now < urgentToastUntil) return;
-
   toast.textContent = message;
   toast.classList.add("is-visible");
   toast.classList.toggle("is-urgent", urgent);
   if (urgent) urgentToastUntil = now + 7000;
-
   if (toastTimerId) clearTimeout(toastTimerId);
   toastTimerId = setTimeout(() => {
     toast.classList.remove("is-visible", "is-urgent");
@@ -115,9 +179,7 @@ function formatDelayLabel(totalSec) {
 
 function formatClockMin(totalMin) {
   const m = ((Math.floor(totalMin) % 1440) + 1440) % 1440;
-  const hh = String(Math.floor(m / 60)).padStart(2, "0");
-  const mm = String(m % 60).padStart(2, "0");
-  return `${hh}:${mm}`;
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 }
 
 function addDutyEvent(text) {
@@ -140,8 +202,101 @@ function setPhase(phase) {
   document.getElementById("panelOffDuty").classList.toggle("is-hidden", phase !== "off_duty");
 }
 
+/* --- リアル地図（Leaflet + OSRM道路ルートキャッシュ） --- */
+function initRouteMap() {
+  if (typeof L === "undefined") {
+    if (mapRouteStatus) mapRouteStatus.textContent = "経路読込: Leaflet未読込（通信環境を確認）";
+    return;
+  }
+  if (!mapInstance) {
+    mapInstance = L.map("routeMap").setView([33.3189, 130.5177], 13);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap contributors"
+    }).addTo(mapInstance);
+  }
+  setTimeout(() => mapInstance.invalidateSize(), 150);
+}
+
+async function fetchRoadGeometry(shift) {
+  const cacheKey = `${ROUTE_GEOMETRY_CACHE_PREFIX}${shift.id}`;
+  try {
+    const cached = localStorage.getItem(cacheKey);
+    if (cached) {
+      const coords = JSON.parse(cached);
+      if (Array.isArray(coords) && coords.length > 1) {
+        if (mapRouteStatus) mapRouteStatus.textContent = `経路読込: 保存済道路ルート（${coords.length}点）`;
+        return coords;
+      }
+    }
+  } catch (e) {}
+
+  const waypoints = shift.stops.map((s) => `${s.lng},${s.lat}`).join(";");
+  const url = `https://router.project-osrm.org/route/v1/driving/${waypoints}?overview=full&geometries=geojson`;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const coords = data?.routes?.[0]?.geometry?.coordinates?.map(([lng, lat]) => [lat, lng]);
+    if (Array.isArray(coords) && coords.length > 1) {
+      try { localStorage.setItem(cacheKey, JSON.stringify(coords)); } catch (e) {}
+      if (mapRouteStatus) mapRouteStatus.textContent = `経路読込: 道路ルート取得済（${coords.length}点）`;
+      return coords;
+    }
+  } catch (e) {}
+
+  if (mapRouteStatus) mapRouteStatus.textContent = "経路読込: 直線フォールバック表示（通信制限・オフライン時）";
+  return shift.stops.map((s) => [s.lat, s.lng]);
+}
+
+async function renderShiftOnMap(shift) {
+  initRouteMap();
+  if (!mapInstance) return;
+
+  if (routePolyline) mapInstance.removeLayer(routePolyline);
+  if (busMarker) mapInstance.removeLayer(busMarker);
+  stopMarkers.forEach((m) => mapInstance.removeLayer(m));
+  stopMarkers = [];
+
+  const coords = await fetchRoadGeometry(shift);
+  routePolyline = L.polyline(coords, { color: "#38bdf8", weight: 5, opacity: 0.9 }).addTo(mapInstance);
+
+  shift.stops.forEach((s, i) => {
+    const marker = L.circleMarker([s.lat, s.lng], {
+      radius: 6,
+      color: "#f8fafc",
+      fillColor: i === shift.stops.length - 1 ? "#f97316" : "#0ea5e9",
+      fillOpacity: 1,
+      weight: 2
+    })
+      .bindPopup(`${i + 1}. ${s.name}（${s.routeCode}番 / 定刻 ${formatClockMin(s.scheduledMin)}）`)
+      .addTo(mapInstance);
+    stopMarkers.push(marker);
+  });
+
+  const first = shift.stops[0];
+  busMarker = L.circleMarker([first.lat, first.lng], {
+    radius: 9,
+    color: "#fef08a",
+    fillColor: "#eab308",
+    fillOpacity: 1,
+    weight: 3
+  })
+    .bindTooltip(`西鉄バス ${dutyState.busNumber}号車`, { direction: "top" })
+    .addTo(mapInstance);
+
+  mapInstance.fitBounds(routePolyline.getBounds(), { padding: [24, 24] });
+}
+
+function moveBusMarkerToCurrentStop() {
+  if (!busMarker || !mapInstance) return;
+  const shift = getCurrentShift();
+  const stop = shift.stops[Math.min(dutyState.stopIndex, shift.stops.length - 1)];
+  busMarker.setLatLng([stop.lat, stop.lng]);
+  mapInstance.panTo([stop.lat, stop.lng], { animate: true });
+}
+
 function renderDrivingHud() {
-  const shift = SHIFTS[dutyState.shiftId] || SHIFTS.SHIFT_A;
+  const shift = getCurrentShift();
   const stop = shift.stops[Math.min(dutyState.stopIndex, shift.stops.length - 1)];
   const violations = dutyState.redLights + dutyState.speedViolations + dutyState.doorStartViolations;
 
@@ -159,12 +314,12 @@ function renderDrivingHud() {
   midEl.classList.toggle("is-open", dutyState.midDoorOpen);
   frontEl.classList.toggle("is-open", dutyState.frontDoorOpen);
 
-  const list = document.getElementById("ruleEventList");
-  list.innerHTML = dutyState.events.map((e) => `<li>${e}</li>`).join("");
+  document.getElementById("ruleEventList").innerHTML = dutyState.events.map((e) => `<li>${e}</li>`).join("");
+  moveBusMarkerToCurrentStop();
 }
 
 function getCurrentDelaySec() {
-  const shift = SHIFTS[dutyState.shiftId] || SHIFTS.SHIFT_A;
+  const shift = getCurrentShift();
   const lastStop = shift.stops[shift.stops.length - 1];
   return Math.max(0, (dutyState.clockMin - lastStop.scheduledMin) * 60);
 }
@@ -198,8 +353,7 @@ function loadDailyReports() {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     const list = Array.isArray(parsed) ? parsed : parsed && parsed.reports;
-    if (!Array.isArray(list)) return [];
-    return list.map((item, idx) => normalizeReportEntry(item, idx)).filter(Boolean);
+    return Array.isArray(list) ? list.map((item, idx) => normalizeReportEntry(item, idx)).filter(Boolean) : [];
   } catch (e) {
     return [];
   }
@@ -222,14 +376,13 @@ function updateReportStorageButtonState() {
 
 function saveDailyReportsToStorage(reports) {
   const list = Array.isArray(reports) ? reports : [];
-  let persisted = false;
-  let errorMessage = "";
+  let persisted = false, errorMessage = "";
   try {
     localStorage.setItem(REPORT_STORAGE_KEY, JSON.stringify(list));
     persisted = true;
     lastReportStorageError = "";
   } catch (e) {
-    errorMessage = e && e.name ? e.name : "StorageError";
+    errorMessage = e?.name || "StorageError";
     lastReportStorageError = errorMessage;
   }
   updateReportStorageButtonState();
@@ -277,14 +430,7 @@ function buildReportExportPayload(reports, kind, options = {}) {
     [options.timestampField || "exportedAt"]: options.timestampValue || formatReportHeaderTimestamp(),
     scopeDepot: options.scopeDepot || selectedReportDepot || "ALL",
     storageLimit: REPORT_STORAGE_LIMIT,
-    totals: {
-      count: list.length,
-      totalRedLights: totals.totalRedLights,
-      totalDelaySec: totals.totalDelaySec,
-      totalDelayLabel: totals.totalDelayLabel,
-      cleanCount: totals.cleanCount,
-      reviewCount: totals.reviewCount
-    },
+    totals,
     ...(options.restoreMode ? { restoreMode: options.restoreMode } : {}),
     reports: list
   };
@@ -375,20 +521,14 @@ function archiveAndMaybeDownloadTruncatedReports(truncatedReports, mode, targetD
     timestampField: "archivedAt"
   });
   const saveResult = saveLastOverflowArchive(rawPayload);
-  const dlNow = window.confirm(
-    `上限（${REPORT_STORAGE_LIMIT}件）を超えた ${truncatedReports.length}件 を退避しました。JSONを今すぐダウンロードしますか？`
-  );
+  const dlNow = window.confirm(`上限（${REPORT_STORAGE_LIMIT}件）を超えた ${truncatedReports.length}件 を退避しました。JSONを今すぐダウンロードしますか？`);
   if (!dlNow) return { notice: ` / 退避保持のみ（${truncatedReports.length}件）` };
   const file = downloadTextFile(
     JSON.stringify(saveResult.payload || rawPayload, null, 2),
     buildReportExportFilename("overflow", targetDepot || "ALL", "json"),
     "application/json;charset=utf-8;"
   );
-  if (file) {
-    lastOverflowStorageError = "";
-    updateOverflowButtonState();
-    return { notice: ` / 退避DL済 ${file}` };
-  }
+  if (file) { lastOverflowStorageError = ""; updateOverflowButtonState(); return { notice: ` / 退避DL済 ${file}` }; }
   return { notice: " / 退避DL要確認" };
 }
 
@@ -430,10 +570,9 @@ function finalizeDutyAndSaveReport(runSummary = {}) {
   const existing = loadDailyReports();
   const { merged, added, updated, truncatedCount, truncatedReports } = mergeDailyReports(existing, [runSummary]);
   const saveResult = saveDailyReportsToStorage(merged);
-  let overflowNotice = "";
-  if (truncatedCount > 0) {
-    overflowNotice = archiveAndMaybeDownloadTruncatedReports(truncatedReports, "merge", runSummary.depot).notice;
-  }
+  const overflowNotice = truncatedCount > 0
+    ? archiveAndMaybeDownloadTruncatedReports(truncatedReports, "merge", runSummary.depot).notice
+    : "";
   renderDailyReports();
   updateReportStorageButtonState();
   updateOverflowButtonState();
@@ -443,14 +582,16 @@ function finalizeDutyAndSaveReport(runSummary = {}) {
 /* --- 点呼・運転操作 --- */
 document.getElementById("btnStartDuty")?.addEventListener("click", () => {
   const alc = document.getElementById("alcCheckSelect").value;
-  if (alc !== "0.00") {
-    showToast("アルコール検知が0.00ではないため乗務開始できません。", { urgent: true });
-    return;
+  if (alc !== "0.00") return showToast("アルコール検知が0.00ではないため乗務開始できません。", { urgent: true });
+  const area = AREAS[areaSelect.value];
+  const shiftId = shiftSelect.value;
+  if (!area || !shiftId || !area.shifts[shiftId]) {
+    return showToast("選択したエリアの路線データは順次追加予定です。今は久留米エリアを選んでください。");
   }
-  const shiftId = document.getElementById("shiftSelect").value;
-  const shift = SHIFTS[shiftId];
+  const shift = area.shifts[shiftId];
   dutyState = {
     phase: "driving",
+    areaId: areaSelect.value,
     shiftId,
     busNumber: document.getElementById("busNumberInput").value.trim() || "9412",
     preAlc: alc,
@@ -466,11 +607,12 @@ document.getElementById("btnStartDuty")?.addEventListener("click", () => {
     doorStartViolations: 0,
     passengersBoarded: 0,
     passengersAlighted: 0,
-    events: [`出勤点呼OK（${shift.depot} / ${shiftId}）`]
+    events: [`出勤点呼OK（${shift.depot} / ${shift.routeLabel}）`]
   };
   setPhase("driving");
   renderDrivingHud();
-  showToast("点呼完了。中ドア閉・前ドア閉を確認して発車してください。");
+  renderShiftOnMap(shift);
+  showToast("点呼完了。地図上の道路ルートに沿って運行を開始してください。");
 });
 
 document.getElementById("btnAccel")?.addEventListener("click", () => {
@@ -481,11 +623,10 @@ document.getElementById("btnAccel")?.addEventListener("click", () => {
     renderDrivingHud();
     return;
   }
-  const shift = SHIFTS[dutyState.shiftId];
+  const shift = getCurrentShift();
   const stop = shift.stops[Math.min(dutyState.stopIndex, shift.stops.length - 1)];
   dutyState.speed = Math.min(70, dutyState.speed + 10);
   dutyState.clockMin += 1;
-
   if (dutyState.signal === "red" && dutyState.speed > 0) {
     dutyState.redLights += 1;
     addDutyEvent("【違反】赤信号通過を検知！");
@@ -515,9 +656,7 @@ document.getElementById("btnToggleMidDoor")?.addEventListener("click", () => {
     const boarded = Math.floor(Math.random() * 4) + 1;
     dutyState.passengersBoarded += boarded;
     addDutyEvent(`中ドア開：整理券・IC乗車 ${boarded}名`);
-  } else {
-    addDutyEvent("中ドア閉");
-  }
+  } else addDutyEvent("中ドア閉");
   renderDrivingHud();
 });
 
@@ -528,18 +667,14 @@ document.getElementById("btnToggleFrontDoor")?.addEventListener("click", () => {
     const alighted = Math.min(dutyState.passengersBoarded, Math.floor(Math.random() * 3) + 1);
     dutyState.passengersAlighted += alighted;
     addDutyEvent(`前ドア開：運賃精算・降車 ${alighted}名`);
-  } else {
-    addDutyEvent("前ドア閉");
-  }
+  } else addDutyEvent("前ドア閉");
   renderDrivingHud();
 });
 
 document.getElementById("btnStopAtBusStop")?.addEventListener("click", () => {
   if (dutyState.speed > 5) return showToast("減速してからバス停に停車してください。");
-  if (dutyState.midDoorOpen || dutyState.frontDoorOpen) {
-    return showToast("ドアを閉めてから次の停留所へ進んでください。");
-  }
-  const shift = SHIFTS[dutyState.shiftId];
+  if (dutyState.midDoorOpen || dutyState.frontDoorOpen) return showToast("ドアを閉めてから次の停留所へ進んでください。");
+  const shift = getCurrentShift();
   dutyState.speed = 0;
   dutyState.clockMin += 2;
   if (dutyState.stopIndex < shift.stops.length - 1) {
@@ -554,10 +689,8 @@ document.getElementById("btnStopAtBusStop")?.addEventListener("click", () => {
 });
 
 document.getElementById("btnGoPostRollCall")?.addEventListener("click", () => {
-  if (dutyState.midDoorOpen || dutyState.frontDoorOpen) {
-    return showToast("前後ドアを閉めてから退勤点呼へ進んでください。");
-  }
-  const shift = SHIFTS[dutyState.shiftId];
+  if (dutyState.midDoorOpen || dutyState.frontDoorOpen) return showToast("前後ドアを閉めてから退勤点呼へ進んでください。");
+  const shift = getCurrentShift();
   const delaySec = getCurrentDelaySec();
   const violations = dutyState.redLights + dutyState.speedViolations + dutyState.doorStartViolations;
   document.getElementById("postSummaryBox").innerHTML = [
@@ -571,18 +704,17 @@ document.getElementById("btnGoPostRollCall")?.addEventListener("click", () => {
 document.getElementById("btnBackToDriving")?.addEventListener("click", () => setPhase("driving"));
 
 document.getElementById("btnFinishDuty")?.addEventListener("click", () => {
-  const shift = SHIFTS[dutyState.shiftId];
+  const shift = getCurrentShift();
   const delaySec = getCurrentDelaySec();
   const violations = dutyState.redLights + dutyState.speedViolations + dutyState.doorStartViolations;
   const postAlc = document.getElementById("postAlcSelect").value;
   const postCheck = document.getElementById("postCheckSelect").value;
-
   const report = {
     id: `duty_${formatDownloadTimestamp()}`,
     depot: shift.depot,
     shiftId: shift.id,
     busNumber: dutyState.busNumber,
-    routeLabel: shift.id === "SHIFT_A" ? "35番→3番（西鉄久留米切替）" : "35番（JR久留米〜のぞえの丘）",
+    routeLabel: shift.routeLabel,
     redLights: dutyState.redLights,
     delaySec,
     violations,
@@ -591,10 +723,9 @@ document.getElementById("btnFinishDuty")?.addEventListener("click", () => {
     postCheck,
     status: dutyState.redLights > 0 || violations > 0 || postAlc !== "0.00" || postCheck !== "done" ? "review" : "clean"
   };
-
   finalizeDutyAndSaveReport(report);
   document.getElementById("offDutyMessage").textContent =
-    `${shift.shiftId || shift.id} の退勤点呼完了。判定: ${report.status === "review" ? "要確認" : "無事故・正常"}。`;
+    `${shift.id} の退勤点呼完了。判定: ${report.status === "review" ? "要確認" : "無事故・正常"}。`;
   setPhase("off_duty");
 });
 
@@ -626,8 +757,7 @@ inputRestoreJson?.addEventListener("change", (event) => {
       const parsed = JSON.parse(String(reader.result || ""));
       const check = validateReportArchivePayload(parsed);
       if (!check.ok) return showToast("JSON形式が正しくありません。");
-      const existing = loadDailyReports();
-      const base = pendingJsonRestoreMode === "replace" ? [] : existing;
+      const base = pendingJsonRestoreMode === "replace" ? [] : loadDailyReports();
       const { merged, truncatedCount, truncatedReports } = mergeDailyReports(base, check.reports);
       saveDailyReportsToStorage(merged);
       if (truncatedCount > 0) archiveAndMaybeDownloadTruncatedReports(truncatedReports, pendingJsonRestoreMode, check.scopeDepot);
@@ -661,6 +791,7 @@ btnRestoreOverflow?.addEventListener("click", () => {
   showToast("退避ログを復元しました。");
 });
 
+populateAreaAndShiftSelects();
 setPhase("pre_roll_call");
 renderDailyReports();
 updateReportStorageButtonState();
