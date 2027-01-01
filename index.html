@@ -3,54 +3,172 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>西鉄バスシミュレーター - 乗務日報管理</title>
+  <title>西鉄バス 乗務シミュレーター</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <main class="report-panel">
-    <details id="reportStorageDetails" class="report-details" open>
-      <summary class="report-summary">乗務日報ストレージ・復元メニュー</summary>
+  <main class="sim-shell">
+    <header class="top-bar">
+      <div>
+        <p class="eyebrow">NISHITETSU BUS DUTY SIMULATOR</p>
+        <h1>西鉄バス 乗務シミュレーター</h1>
+      </div>
+      <div class="phase-pill" id="dutyPhaseBadge">勤務前</div>
+    </header>
 
-      <div class="report-toolbar">
-        <button
-          id="btnExportJson"
-          type="button"
-          class="mini-btn"
-          aria-live="polite"
-        >
-          JSONバックアップ
-        </button>
-        <button id="btnExportCsv" type="button" class="mini-btn">CSV出力</button>
-        <button id="btnRestoreJsonMerge" type="button" class="mini-btn">JSON復元(マージ)</button>
-        <button id="btnRestoreJsonReplace" type="button" class="mini-btn">JSON復元(入替)</button>
-        <input id="inputRestoreJson" type="file" accept="application/json,.json" hidden />
+    <!-- ① 出勤点呼 -->
+    <section class="panel" id="panelPreRollCall">
+      <h2>1. 出勤点呼</h2>
+      <div class="form-grid">
+        <label>
+          シフト選択
+          <select id="shiftSelect">
+            <option value="SHIFT_A">A仕業（07:10〜 久留米35→3番・のぞえの丘〜JR久留米）</option>
+            <option value="SHIFT_B">B仕業（08:30〜 久留米35番・JR久留米〜のぞえの丘）</option>
+          </select>
+        </label>
+        <label>
+          車両番号
+          <input type="text" id="busNumberInput" value="9412" />
+        </label>
+        <label>
+          アルコール検知
+          <select id="alcCheckSelect">
+            <option value="0.00">0.00 mg/L（異常なし）</option>
+            <option value="0.01">0.01 mg/L（要再検）</option>
+          </select>
+        </label>
+        <label>
+          体調・睡眠申告
+          <select id="healthCheckSelect">
+            <option value="ok">良好・眠気なし</option>
+            <option value="tired">やや疲労あり</option>
+          </select>
+        </label>
+      </div>
+      <button type="button" class="primary-btn" id="btnStartDuty">点呼完了・乗務開始</button>
+    </section>
 
-        <button
-          id="btnRedownloadOverflow"
-          type="button"
-          class="mini-btn"
-          aria-live="polite"
-          disabled
-        >
-          退避DL (0)
-        </button>
-        <button id="btnRestoreOverflow" type="button" class="mini-btn" disabled>
-          退避復元
-        </button>
+    <!-- ② 乗務中（運転デッキ） -->
+    <section class="panel is-hidden" id="panelDriving">
+      <div class="hud-grid">
+        <div class="hud-card">
+          <span class="hud-label">系統・行先</span>
+          <strong id="hudRoute">35番 のぞえの丘病院</strong>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">現在時刻 / 定刻</span>
+          <strong id="hudClock">07:10 / 07:10</strong>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">速度 / 制限</span>
+          <strong id="hudSpeed">0 km/h / 40</strong>
+        </div>
+        <div class="hud-card">
+          <span class="hud-label">信号・ルール</span>
+          <strong id="hudSignal">青信号・違反0</strong>
+        </div>
       </div>
 
-      <p id="reportStorageMeta" class="report-storage-meta" aria-live="polite">
-        本体保存: 正常
-      </p>
-      <p id="reportOverflowMeta" class="report-overflow-meta" aria-live="polite">
-        退避ログ: なし
-      </p>
-    </details>
+      <div class="stop-banner">
+        <div>
+          <span class="mini-tag" id="hudStopProgress">停留所 1 / 5</span>
+          <h2 id="hudNextStop">JR久留米駅</h2>
+          <p id="hudStopHint">中ドアから乗車・前ドアから降車。ドア閉後に発車できます。</p>
+        </div>
+        <div class="door-status">
+          <span id="doorMidBadge" class="door-pill">中ドア: 閉</span>
+          <span id="doorFrontBadge" class="door-pill">前ドア: 閉</span>
+        </div>
+      </div>
 
-    <div id="dailyReportList" class="report-list"></div>
-    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+      <div class="control-sections">
+        <div class="ctrl-group">
+          <h3>走行・信号</h3>
+          <div class="btn-row">
+            <button type="button" class="ctrl-btn" id="btnAccel">アクセル (+10)</button>
+            <button type="button" class="ctrl-btn" id="btnBrake">ブレーキ (-15)</button>
+            <button type="button" class="ctrl-btn" id="btnStopAtBusStop">バス停到着・乗降</button>
+            <button type="button" class="ctrl-btn" id="btnToggleSignal">信号切替(テスト)</button>
+          </div>
+        </div>
+
+        <div class="ctrl-group">
+          <h3>ドア開閉（前後別）</h3>
+          <div class="btn-row">
+            <button type="button" class="ctrl-btn" id="btnToggleMidDoor">中ドア 開/閉（乗車）</button>
+            <button type="button" class="ctrl-btn" id="btnToggleFrontDoor">前ドア 開/閉（降車）</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="rule-log-box">
+        <strong>運行・ルールログ</strong>
+        <ul id="ruleEventList"></ul>
+      </div>
+
+      <div class="footer-actions">
+        <button type="button" class="warn-btn" id="btnGoPostRollCall">仕業終了・退勤点呼へ</button>
+      </div>
+    </section>
+
+    <!-- ③ 退勤点呼 -->
+    <section class="panel is-hidden" id="panelPostRollCall">
+      <h2>2. 退勤点呼</h2>
+      <div class="summary-box" id="postSummaryBox"></div>
+      <div class="form-grid">
+        <label>
+          退勤時アルコール検知
+          <select id="postAlcSelect">
+            <option value="0.00">0.00 mg/L（異常なし）</option>
+            <option value="0.01">0.01 mg/L（要確認）</option>
+          </select>
+        </label>
+        <label>
+          鍵・運賃箱・日報確認
+          <select id="postCheckSelect">
+            <option value="done">確認完了</option>
+            <option value="pending">未確認あり</option>
+          </select>
+        </label>
+      </div>
+      <div class="btn-row">
+        <button type="button" class="primary-btn" id="btnFinishDuty">退勤点呼完了・日報保存</button>
+        <button type="button" class="ctrl-btn" id="btnBackToDriving">乗務に戻る</button>
+      </div>
+    </section>
+
+    <!-- ④ 退勤完了 -->
+    <section class="panel is-hidden" id="panelOffDuty">
+      <h2>退勤処理完了</h2>
+      <p id="offDutyMessage">本日の乗務日報を保存しました。お疲れさまでした。</p>
+      <button type="button" class="ctrl-btn" id="btnNextShift">次の出勤点呼へ</button>
+    </section>
+
+    <!-- ⑤ 乗務日報一覧 -->
+    <section class="panel">
+      <h2>乗務日報</h2>
+      <div id="dailyReportList">保存中: 0件（上限 100件）</div>
+    </section>
+
+    <!-- ⑥ ストレージ・復元メニュー（普段は折りたたむ） -->
+    <details class="panel storage-details">
+      <summary>▼ 乗務日報ストレージ・復元メニュー</summary>
+      <div class="report-toolbar">
+        <button type="button" class="mini-btn" id="btnExportJson">JSONバックアップ</button>
+        <button type="button" class="mini-btn" id="btnExportCsv">CSV出力</button>
+        <button type="button" class="mini-btn" id="btnRestoreJsonMerge">JSON復元(マージ)</button>
+        <button type="button" class="mini-btn" id="btnRestoreJsonReplace">JSON復元(入替)</button>
+        <button type="button" class="mini-btn" id="btnRedownloadOverflow" disabled>退避DL (0)</button>
+        <button type="button" class="mini-btn" id="btnRestoreOverflow" disabled>退避復元</button>
+      </div>
+      <input type="file" id="inputRestoreJson" accept="application/json" hidden />
+      <p id="reportStorageMeta">本体保存: 正常</p>
+      <p id="reportOverflowMeta">退避ログ: なし</p>
+    </details>
   </main>
 
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="app.js"></script>
 </body>
 </html>
