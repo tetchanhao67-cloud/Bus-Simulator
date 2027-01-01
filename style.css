@@ -289,3 +289,18 @@ button {
   border-color: #f97316;
   background: #431407;
 }
+.route-map {
+  width: 100%;
+  height: 260px;
+  border-radius: 10px;
+  border: 1px solid #334155;
+  margin-bottom: 6px;
+  overflow: hidden;
+  background: #0f172a;
+}
+
+.map-meta {
+  margin: 0 0 12px;
+  font-size: 11px;
+  color: #94a3b8;
+}
